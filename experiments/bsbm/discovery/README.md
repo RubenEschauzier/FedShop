@@ -78,7 +78,7 @@ The reference answer of every instance (`results.csv`) is its answer over all pu
 
 ### Counting requests
 
-The proxy holds the public ports: 3000 for documents and every service's port from 34300. The Solid server and Virtuoso listen on the public port + `proxy.port_offset` (13000, 44300 onwards), so every engine reaches them only through the proxy and is counted the same way, whatever it is written in. Requests are forwarded as they arrive, nothing waits in the proxy; requests to Virtuoso go over a fresh connection each.
+The proxy holds the public ports: 3000 for documents and every service's port from 34300. The Solid server and Virtuoso listen on the public port + `proxy.port_offset` (13000, 44300 onwards), so every engine reaches them only through the proxy and is counted the same way, whatever it is written in. Requests are forwarded as they arrive, nothing waits in the proxy; requests to Virtuoso go over a fresh connection each, requests to the Solid server over reused connections without a limit on how many are open. (Before 2026-11-20 the proxy opened at most 64 connections to the Solid server and held further document requests back until one was free, out of sight of both the engine and the server; results measured before then include that wait.)
 
 Every request is counted by source and by kind:
 
@@ -94,7 +94,18 @@ curl -X POST localhost:3999/reset -d '{"label": "q07-2", "known": ["vendor13", "
 curl localhost:3999/stats                                                                     # after it
 ```
 
-`serve --request-log requests.jsonl` also writes every request (label, URL, publisher, kind, source, status, bytes, time) as one JSON line.
+`serve --request-log requests.jsonl` also writes every request as one JSON line, when it finishes (the fields are documented at the top of `tools/proxy/proxy.js`):
+
+| Field | Meaning |
+|---|---|
+| `label`, `method`, `url`, `publisher`, `kind`, `source` | what was asked, and of whom |
+| `t` | when the proxy received (and forwarded) it, epoch ms |
+| `status`, `bytes`, `ms` | the answer, and ms until it ended |
+| `headers_ms`, `first_byte_ms` | ms until the answer's headers and its first byte: how long the server took before it began to answer |
+| `in_flight` | requests to the same server (the Solid server, or one Virtuoso container) still open when this one arrived |
+| `query_form`, `query`, `query_chars` | for services: `SELECT`/`CONSTRUCT`/`ASK`/`DESCRIBE`, the query's text (cut at the proxy map's `log_query_chars`, default 4096) and its full length |
+
+With the query text, an engine's sub-queries can be told apart (for example a delegated sub-query from a single pattern), and with `headers_ms`, `in_flight` and the engine's own timeline, a slow answer can be split into waiting in the engine, at the server and in transfer. Without a request log the proxy reads no request bodies. The `headers_ms` to `query_chars` fields were added on 2026-11-20.
 
 ### CPU and memory per component
 
@@ -134,7 +145,7 @@ Templates in `queries/`, with `{{Name}}` placeholders. q01–q12 follow FedShop'
 |---|---|---|---|
 | q01 | analytical | – | products of a type above a numeric bound, offered somewhere |
 | q02 | lookup | feature labels (taxonomy) | one product's details, at its brand |
-| q03 | analytical | – | products of a type within two numeric bounds, lacking a feature, offered somewhere |
+| q03 | analytical | – | products of a type within two numeric bounds, offered somewhere |
 | q04 | analytical | – | products of either of two types, each with its own bound, offered somewhere |
 | q05 | analytical | – | products of the same type with close numeric values |
 | q06 | analytical | my shop's products and prices | those whose label contains a word |
@@ -365,11 +376,16 @@ The benchmark has no runner of its own; runners live in their own project. What 
 **Queries**
 - **Rewritten templates.** q01–q12 are rewritten: `?local owl:sameAs <global>` becomes `?listing fs:listingOf <product>`, specification patterns move to the brand's product, and the known part goes in `SERVICE` clauses.
 - **Tied to what shops sell.** q01, q03 and q04 also require the product to be offered by some shop, and q06 to be offered by my shop. q06 names my shop's vendor record as a constant (`?offer bsbm:vendor <vendor13/Vendor13#it>`), so its plain form has a document to start from.
-- **Features.** In this data a product's features are independent of its types, so a type plus two or three features leaves at most one product. q01 and q04 select by type and numeric bounds instead, q03 keeps one feature (as the one to lack), and q05 asks for the same type instead of a shared feature. Its windows are ±120 and ±170 instead of ±20 and ±70.
+- **Features.** In this data a product's features are independent of its types, so a type plus two or three features leaves at most one product. q01, q03 and q04 select by type and numeric bounds instead, and q05 asks for the same type instead of a shared feature. Its windows are ±120 and ±170 instead of ±20 and ±70.
 - **q07** is FedShop's q07 with `fs:listingOf` for `owl:sameAs`, its offers part in `SERVICE` on my shop, which is a US shop so that FedShop's fixed US applies to it; `currentDate` is chosen as FedShop chooses it, below the end of validity of one of my shop's offers. As in FedShop, its products have offers, so both `OPTIONAL`s match; **q10** is FedShop's q10 with `fs:listingOf` for `owl:sameAs` and the US as `{{Country}}`; it names no shop, so it has no `SERVICE`, and `currentDate` is chosen the same way, below the end of validity of one of its offers.
 - **q09** also asks for the reviewer's name and country, so it crosses into the reviewer's storage.
 - **Sets, not bags.** Every template is `SELECT DISTINCT` (sources overlap), and `LIMIT`/`OFFSET` are dropped: answers are compared as complete sets, which also gives throughput curves. Time to the first *k* results can be read off a run instead.
 - **No `ORDER BY`.** Without `LIMIT` it only orders the output, and it would block streaming: an engine could emit nothing before it has everything.
+- **No negation, no `OPTIONAL` that rarely matches** (since 2026-11-20). Under link traversal, an answer row that an `OPTIONAL` does not match, or that a negation keeps, can only be emitted once traversal has ended, since a later document could still hold a match. Such parts hold back results for every engine alike, and so hide differences in when results arrive, as `ORDER BY` would. Removed:
+  - **q03:** FedShop's "that lack a given feature" (`OPTIONAL { ?product bsbm:productFeature <{{ProductFeature}}> . ?product rdfs:label ?testVar }` with `FILTER (!bound(?testVar))`). Its numeric filters stay. The sampler still draws the feature, which the template no longer uses, so the seeded thresholds are unchanged.
+  - **q02:** the `OPTIONAL`s on `bsbm:productPropertyTextual4` and `bsbm:productPropertyTextual5`, and their variables. In the reference answers of the five instances, `productPropertyTextual4` matched in one and `productPropertyTextual5` in three; as q02 asks about one product, a single unmatched `OPTIONAL` held back its whole answer. The `OPTIONAL` on `bsbm:productPropertyNumeric4` matched in all five and stays.
+
+  Filters stay: they are decided per row, so they do not block streaming.
 - **New templates.** q13–q16 are new.
 
 **Workload**
@@ -378,6 +394,6 @@ The benchmark has no runner of its own; runners live in their own project. What 
 
 ## TODO
 
-- **Rebuild the numbers.** Cached specs (copies of a brand's spec, some stale, held by shops and review sites) have been removed, and q02 and q05 no longer pick products by them. The workload results and the data sizes in this README are from the build that still had them.
+- **Rebuild the numbers.** Cached specs (copies of a brand's spec, some stale, held by shops and review sites) have been removed, and q02 and q05 no longer pick products by them. The workload results and the data sizes in this README are from the build that still had them. q02 and q03 have also lost their non-streaming parts since (see Deviations from FedShop, Queries).
 
 - **Oracle federation baseline.** Give a federation engine (FedX, and the existing federation approaches, most of which are in Comunica) every discovered publisher's endpoint up front: the federation cost if discovery were free. The publishers each answer needs are in `analysis.json` (`storages_in_answer`). Publishers without a service (small brands, reviewers) have no endpoint, so queries that need them can't be answered this way; give their documents as sources, or report those queries separately.

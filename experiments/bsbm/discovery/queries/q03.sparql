@@ -7,7 +7,9 @@ PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 PREFIX fs: <http://fedshop.example.org/vocab#>
 
-# FedShop q03: products of a type within two numeric bounds that lack a given feature, among those offered somewhere.
+# FedShop q03: products of a type within two numeric bounds, among those offered somewhere.
+# The original "that lack a given feature" (OPTIONAL + FILTER(!bound)) is left out: under link traversal that
+# negation can only be decided once traversal ends, which holds back every answer of every engine alike.
 # kind: analytical
 # rows: 20-300
 # discovered: 2
@@ -21,12 +23,7 @@ SELECT DISTINCT ?product ?label WHERE {
     ?product bsbm:productPropertyNumeric3 ?p3 .
 
     FILTER (?p3 < {{y}})
-    
-    OPTIONAL {
-        ?product bsbm:productFeature <{{ProductFeature}}> .
-        ?product rdfs:label ?testVar .
-    }
-    FILTER (!bound(?testVar))
+
     ?listing fs:listingOf ?product .
     ?offer bsbm:product ?listing .
     ?product bsbm:producer ?brand .
