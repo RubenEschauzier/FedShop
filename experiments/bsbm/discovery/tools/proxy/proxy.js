@@ -396,9 +396,12 @@ function main(mapPath, logPath) {
     server: "documents",
     host: map.documents.host || "localhost",
     port: map.documents.target,
-    // Connections are reused, but never limited: a cap would hold requests back in the proxy, out of sight of
-    // both the engine and the Solid server, and the proxy must only count
-    agent: new http.Agent({ keepAlive: true, maxSockets: Infinity }),
+    // A fresh connection per request, never limited: a cap would hold requests back in the proxy, out of sight of
+    // both the engine and the Solid server, and the proxy must only count. Reused connections are not safe: while
+    // the Solid server's event loop is blocked (serialising a large container listing such as the taxonomy's
+    // storage root takes seconds), the keep-alive timeouts of idle connections expire, and once it runs again it
+    // closes them before reading the requests sent on them in the meantime. Those failed with a 502.
+    agent: false,
   };
   createServer((req, res) => {
     const pathname = new URL(req.url, "http://x").pathname;
