@@ -1,9 +1,9 @@
 """One document per subject, written by rdf-dataset-fragmenter and served by the Community Solid Server.
 
 - The main pass runs the fragmenter's CLI with its subject strategy over every publisher's data: a
-  triple goes to the document of its subject (without fragment), so <base>vendor13/Offer7#it is
-  described in <base>vendor13/Offer7 and <base>taxonomy/countries holds all countries. With the
-  other layouts (layout.py), <base>vendor13/Product42#Offer7 is described in its listing's document,
+  triple goes to the document of its subject (without fragment), so <base>vendor13/offers/Offer7#it is
+  described in <base>vendor13/offers/Offer7 and <base>taxonomy/countries holds all countries. With the
+  other layouts (layout.py), <base>vendor13/products/0/Product42#Offer7 is described in its listing's document,
   <base>ratingsite2/reviews/2007-03-05#Review9 in its day's and <base>producer22/products/2005-06#Product77
   in its month's.
 - Triples that belong in another document than their subject's (placements.nq: offers in their
@@ -18,7 +18,7 @@
   documents with ldp:contains. CSS includes these triples in the root's own representation, so a
   client that fetches the root reads them there; it never needs the .meta itself.
 - With `layout.dataset_links`, the root is also a void:Dataset, and every document links to it:
-  `<vendor13/Product42> void:inDataset <vendor13/>`. A client entering any document then finds the
+  `<vendor13/products/0/Product42> void:inDataset <vendor13/>`. A client entering any document then finds the
   publisher's dataset, and what answers queries over it, through a link in the data, rather than by
   walking up the url to the root (a Solid convention).
 - The server root itself is not readable (its ACL only grants read access to what is below it),

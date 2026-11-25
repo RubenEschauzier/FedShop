@@ -93,11 +93,12 @@ class Values:
         self.reviewed = sorted(self.review_count)
         listed = "GRAPH ?h { ?l fs:listingOf ?x } GRAPH ?g { ?x ?p ?v }"
         self.types, self.features, self.label, self.num = defaultdict(list), defaultdict(list), {}, defaultdict(dict)
-        taxonomy = dconf.ns("taxonomy")
+        # A type's document is in the taxonomy's types/ container, possibly in a numbered one (layout.py)
+        type_iri = re.compile(rf"^{re.escape(dconf.ns('taxonomy'))}(?:[^#]*/)?ProductType\d+#")
         for r in self.rows(f"SELECT DISTINCT ?x ?p ?v WHERE {{ {listed} FILTER(?p IN (rdf:type, bsbm:productFeature, rdfs:label, "
                            f"bsbm:productPropertyNumeric1, bsbm:productPropertyNumeric2, bsbm:productPropertyNumeric3)) }}"):
             x, p, v = r["x"], r["p"], r["v"]
-            if p == RDF_TYPE and v.startswith(f"{taxonomy}ProductType"):
+            if p == RDF_TYPE and type_iri.match(v):
                 self.types[x].append(v)
             elif p == f"{BSBM}productFeature":
                 self.features[x].append(v)
