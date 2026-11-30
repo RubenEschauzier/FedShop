@@ -14,7 +14,9 @@
 // Request log, one JSON object per request, written when it finishes:
 //   label, method, url, publisher, kind, source   what was asked, and of whom
 //   t                                             epoch ms the proxy received it (and forwarded it: nothing waits)
-//   status, bytes, ms                             the answer, and ms until it ended
+//   status, bytes, ms                             the answer, and ms until it ended. 502: the server failed or broke
+//                                                 its answer off; 499: the client closed the connection before
+//                                                 the answer ended (bytes: what was passed on until then)
 //   headers_ms, first_byte_ms                     ms until the answer's headers and its first body byte (null if none):
 //                                                 how long the server took before it began to answer
 //   in_flight                                     requests to the same server (the Solid server or one Virtuoso
@@ -23,7 +25,8 @@
 //                                                 at log_query_chars) and its full length
 //
 // Control API on control_port:
-//   GET  /stats            the counts and resources since the last reset (?samples=1 adds every sample)
+//   GET  /stats            the counts and resources since the last reset (?samples=1 adds every sample). Per
+//                          group: requests, bytes, per kind, errors (status 500 and up) and aborted (499)
 //   GET  /health           200 when the Solid server and one service on every Virtuoso host answer, else 503
 //   POST /reset            zero the counts and resources; optional JSON body {"label": "q07-2", "known": ["vendor13", "taxonomy"]}
 //                          sets the label written to the request log and the publishers counted as
@@ -31,6 +34,7 @@
 "use strict";
 const fs = require("fs");
 const http = require("http");
+const os = require("os");
 const { performance } = require("perf_hooks");
 
 const KINDS = ["document", "storage-root", "container", "server-root", "sparql"];
@@ -44,7 +48,7 @@ const QUERY_FORM = /^(?:\s|#[^\n]*\n|BASE\s*<[^>]*>|PREFIX\s+[^\s:]*:\s*<[^>]*>)
 const openPerServer = new Map();
 
 function counter() {
-  const c = { requests: 0, bytes: 0, errors: 0 };
+  const c = { requests: 0, bytes: 0, errors: 0, aborted: 0 };
   for (const kind of KINDS) {
     c[kind] = 0;
   }
@@ -203,6 +207,7 @@ class RequestStats {
       c[entry.kind] += 1;
       c.bytes += entry.bytes;
       c.errors += entry.status >= 500 ? 1 : 0;
+      c.aborted += entry.status === 499 ? 1 : 0;
     }
     if (this.log) {
       this.log.write(JSON.stringify({ label: this.label, ...entry }) + "\n");
@@ -268,6 +273,8 @@ function forward(req, res, upstream, entry, stats) {
   const keepQuery = entry.kind === "sparql" && Boolean(stats.log);
   const body = [];
   let bodyBytes = 0;
+  // Bytes of the answer passed on so far, also for an answer the client closed before its end
+  let bytes = 0;
 
   let finished = false;
   const done = (status, bytes) => {
@@ -303,7 +310,6 @@ function forward(req, res, upstream, entry, stats) {
   }, (up) => {
     headersMs = Date.now() - began;
     res.writeHead(up.statusCode, withoutHop(up.headers));
-    let bytes = 0;
     up.on("data", (chunk) => {
       if (firstByteMs === null) {
         firstByteMs = Date.now() - began;
@@ -336,7 +342,8 @@ function forward(req, res, upstream, entry, stats) {
   res.on("close", () => {
     if (!finished) {
       outgoing.destroy();
-      done(499, 0);
+      // The client went away before the answer ended: counted apart from the errors, as the server answered
+      done(499, bytes);
     }
   });
   req.pipe(outgoing);
@@ -358,6 +365,18 @@ function createServer(handler) {
   const server = http.createServer(handler);
   server.keepAliveTimeout = 0;
   return server;
+}
+
+// The addresses the services listen on: every address of the host's interfaces, loopback included, rather than
+// all addresses at once. The service ports lie in Linux's ephemeral range (32768-60999), and in a container on a
+// user-defined Docker network, Docker's DNS server already listens on 127.0.0.11 at a random port of that range:
+// a listener on all addresses fails on that port (EADDRINUSE), one on the interfaces' addresses does not, as
+// 127.0.0.11 is none of them. Link-local IPv6 addresses are left out, as they need a scope to listen on.
+function serviceAddresses() {
+  const addresses = Object.values(os.networkInterfaces()).flat()
+    .filter((a) => a.family === "IPv4" || (a.family === "IPv6" && !a.address.toLowerCase().startsWith("fe80")))
+    .map((a) => a.address);
+  return addresses.length > 0 ? addresses : [undefined];
 }
 
 // One upstream per server: the Solid server, and the first service on every Virtuoso host.
@@ -411,6 +430,7 @@ function main(mapPath, logPath) {
     forward(req, res, documents, entry, stats);
   }).listen(map.documents.port);
 
+  const addresses = serviceAddresses();
   for (const service of map.services) {
     const upstream = {
       // Every service on one Virtuoso host shares its server, and so its HTTP threads
@@ -422,11 +442,14 @@ function main(mapPath, logPath) {
       // Virtuoso's endpoints are defined on their own ports
       hostHeader: `localhost:${service.target}`,
     };
-    createServer((req, res) => {
+    const handler = (req, res) => {
       const entry = { method: req.method, url: `http://${req.headers.host}${req.url}`, publisher: service.publisher,
                       kind: "sparql", source: stats.source(service.publisher) };
       forward(req, res, upstream, entry, stats);
-    }).listen(service.port);
+    };
+    for (const address of addresses) {
+      createServer(handler).listen(service.port, address);
+    }
   }
 
   createServer((req, res) => {
