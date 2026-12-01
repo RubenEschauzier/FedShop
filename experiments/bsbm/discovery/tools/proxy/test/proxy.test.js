@@ -203,7 +203,7 @@ before(async () => {
   services = { vendor1: await fakeService(), vendor2: await fakeService() };
   ports = {
     documents: await freePort(), vendor1: await freePort(), vendor2: await freePort(), vendor3: await freePort(),
-    control: await freePort(), closed: await freePort(),
+    vendor4: await freePort(), control: await freePort(), closed: await freePort(),
   };
   sleeper = spawn("sleep", ["60"], { stdio: "ignore" });
 
@@ -213,11 +213,14 @@ before(async () => {
       { port: ports.vendor1, target: services.vendor1.port, publisher: "vendor1" },
       { port: ports.vendor2, target: services.vendor2.port, host: "localhost", publisher: "vendor2" },
       { port: ports.vendor3, target: ports.closed, publisher: "vendor3" },
+      // On the same port as vendor1, told apart by the Host header
+      { port: ports.vendor4, target: services.vendor1.port, host_header: "localhost:44303", publisher: "vendor4" },
     ],
     publishers: {
       vendor1: { kind: "vendor", known: true },
       vendor2: { kind: "vendor", known: false },
       vendor3: { kind: "vendor", known: false },
+      vendor4: { kind: "vendor", known: false },
     },
     control_port: ports.control,
     log_query_chars: 64,
@@ -498,6 +501,15 @@ test("the proxy leaves closing a kept-alive connection to the client", { timeout
   } finally {
     agent.destroy();
   }
+});
+
+test("services that share a Virtuoso port reach it with their own Host header", async () => {
+  await control("POST", "/reset", JSON.stringify({ label: "shared" }));
+  const [own, shared] = await Promise.all([sparql("vendor1"), sparql("vendor4")]);
+  assert.deepEqual([own.status, own.body], [200, `sparql:localhost:${services.vendor1.port}`]);
+  assert.deepEqual([shared.status, shared.body], [200, "sparql:localhost:44303"]);
+  await wait(50);
+  assert.deepEqual(logEntries("shared").map((e) => e.publisher).sort(), ["vendor1", "vendor4"]);
 });
 
 test("GET /health checks the Solid server and one service per Virtuoso host", async () => {

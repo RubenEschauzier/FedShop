@@ -7,9 +7,16 @@ publisher with a service.
 - The known container holds the known publishers' graphs and runs their services: the endpoints
   known up front. Keeping them apart lets the proxy report CPU and memory for each.
 
-A service is a virtual SPARQL endpoint, as FedShop builds them: a vhost on its own port (the public
-port + the proxy's offset) whose default graph is the publisher's graph. Publishers without a
-service (reviewers, small brands) are only loaded for the analysis.
+A service is a virtual SPARQL endpoint, as FedShop builds them: a vhost at /<publisher>/sparql whose
+default graph is the publisher's graph. Every service of a container listens on one port
+(virtuoso.service_port or known_service_port) under its own host name, service-<public port>, and
+Virtuoso tells the services apart by the Host header, which the proxy sets per service
+(DiscoveryConfig.service_host). Publishers without a service (reviewers, small brands) are only
+loaded for the analysis.
+
+Until 2026-12-01 each service listened on its own port (FedShop's way), but Virtuoso watches its
+sockets with select(), which takes at most 1024 (FD_SETSIZE, fixed when Virtuoso is compiled): with
+1680 services at 4 times the pods, the main container crashed on start.
 """
 import os
 import subprocess
@@ -64,12 +71,12 @@ def statements(dconf, publishers, which):
     for name in names:
         info = publishers[name]
         if info["service"] and (which == "known") == info["known"]:
-            port = dconf.internal_port(info["port"])        # the proxy serves the public port
             services += [
-                f"DB.DBA.VHOST_DEFINE(vhost=>'localhost', lhost=>':{port}', lpath=>'/{name}/sparql', "
-                f"ppath=>'/!sparql/', is_dav=>1, vsp_user=>'dba', opts=>vector('browse_sheet', '', 'noinherit', 'yes'));",
+                f"DB.DBA.VHOST_DEFINE(vhost=>'{dconf.service_name(info)}', lhost=>':{dconf.service_port(info['known'])}', "
+                f"lpath=>'/{name}/sparql', ppath=>'/!sparql/', is_dav=>1, vsp_user=>'dba', "
+                f"opts=>vector('browse_sheet', '', 'noinherit', 'yes'));",
                 f"INSERT REPLACING DB.DBA.SYS_SPARQL_HOST (SH_HOST, SH_GRAPH_URI) "
-                f"VALUES ('localhost:{port}', '{info['storage']}');",
+                f"VALUES ('{dconf.service_host(info)}', '{info['storage']}');",
             ]
     return load + ["rdf_loader_run();"], services
 
@@ -112,9 +119,10 @@ def check(dconf, publishers):
             loaded = sum(counts.get(i["storage"], 0) for i in publishers.values())
     for name, info in publishers.items():
         if info["service"]:
-            host, port = containers(dconf)["known" if info["known"] else "main"][3], dconf.internal_port(info["port"])
-            internal = f"http://{host}:{port}/{name}/sparql"
-            n = int(sparql_csv(internal, "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }", host=f"localhost:{port}")[0]["n"])
+            host = containers(dconf)["known" if info["known"] else "main"][3]
+            internal = f"http://{host}:{dconf.service_port(info['known'])}/{name}/sparql"
+            n = int(sparql_csv(internal, "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }",
+                               host=dconf.service_host(info))[0]["n"])
             if n != info["triples"]:
                 raise RuntimeError(f"{info['endpoint']} answers {n} triples, {name} holds {info['triples']}")
     services = sum(i["service"] for i in publishers.values())

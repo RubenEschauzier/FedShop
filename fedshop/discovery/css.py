@@ -2,10 +2,11 @@
 behind the counting proxy (tools/proxy).
 
 The proxy holds the public ports: css.port for documents and every query service's port. The Solid
-server and Virtuoso's services listen on their public port + proxy.port_offset, so engines reach
-them only through the proxy, and every request is counted by source (known or discovered publisher)
-and by kind (document, storage root, SPARQL). The proxy also measures CPU and memory of the Solid
-server, of each Virtuoso container (known endpoints, discovered endpoints) and of itself.
+server listens on its public port + proxy.port_offset and the services of each Virtuoso container on
+one port (the proxy names the service with the Host header), so engines reach them only through the
+proxy, and every request is counted by source (known or discovered publisher) and by kind (document,
+storage root, SPARQL). The proxy also measures CPU and memory of the Solid server, of each Virtuoso
+container (known endpoints, discovered endpoints) and of itself.
 """
 import json
 import subprocess
@@ -32,8 +33,9 @@ def proxy_map(dconf, publishers, documents_host="localhost"):
     return {
         "documents": {"port": int(dconf.css["port"]), "target": dconf.internal_port(dconf.css["port"]),
                       "host": documents_host},
-        "services": [{"port": i["port"], "target": dconf.internal_port(i["port"]), "publisher": n,
-                      "host": v["known_host"] if i["known"] else v["host"]}
+        "services": [{"port": i["port"], "target": dconf.service_port(i["known"]), "publisher": n,
+                      "host": v["known_host"] if i["known"] else v["host"],
+                      "host_header": dconf.service_host(i)}
                      for n, i in publishers.items() if i["service"]],
         "publishers": {n: {"kind": i["kind"], "known": i["known"]} for n, i in publishers.items()},
         "control_port": int(dconf.proxy["control_port"]),

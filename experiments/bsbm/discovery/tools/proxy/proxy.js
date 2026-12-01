@@ -5,7 +5,11 @@
 // map.json (written by `fedshop-discovery serve`, or from serving.json by the jbr experiment):
 //   documents: {port, target, host?}               public port of the Solid server, and the port (and
 //                                                  host, default localhost) it listens on
-//   services: [{port, target, host?, publisher}]   one per query service
+//   services: [{port, target, host?, host_header?, publisher}]
+//                                                  one per query service: its public port, the port (and host)
+//                                                  Virtuoso serves it on, shared by the services of a container,
+//                                                  and the Host header that names it there (default
+//                                                  localhost:<target>, for a service on its own port)
 //   publishers: {name: {kind, known}}              every publisher, and whether it is known up front
 //   control_port                                   control API
 //   monitor: {sample_ms, components: [{name, cgroup} or {name, pid}]}   what to measure (see below)
@@ -379,6 +383,11 @@ function serviceAddresses() {
   return addresses.length > 0 ? addresses : [undefined];
 }
 
+// The Host header that names a service in its Virtuoso container (the key of its default graph)
+function serviceHost(service) {
+  return service.host_header || `localhost:${service.target}`;
+}
+
 // One upstream per server: the Solid server, and the first service on every Virtuoso host.
 function health(map) {
   const targets = { documents: { ...map.documents, path: "/" } };
@@ -390,7 +399,7 @@ function health(map) {
   }
   return Promise.all(Object.entries(targets).map(([name, t]) => new Promise((resolve) => {
     const r = http.get({ host: t.host || "localhost", port: t.target, path: t.path, timeout: 2000,
-                         headers: { host: t.publisher ? `localhost:${t.target}` : `localhost:${map.documents.port}` } },
+                         headers: { host: t.publisher ? serviceHost(t) : `localhost:${map.documents.port}` } },
                        (up) => { up.resume(); resolve([name, true]); });
     r.on("timeout", () => r.destroy());
     r.on("error", () => resolve([name, false]));
@@ -439,8 +448,8 @@ function main(mapPath, logPath) {
       port: service.target,
       // A fresh connection per request, so no reused socket can have been dropped by Virtuoso.
       agent: false,
-      // Virtuoso's endpoints are defined on their own ports
-      hostHeader: `localhost:${service.target}`,
+      // The services of a Virtuoso container share its port: the Host header says which one is asked
+      hostHeader: serviceHost(service),
     };
     const handler = (req, res) => {
       const entry = { method: req.method, url: `http://${req.headers.host}${req.url}`, publisher: service.publisher,

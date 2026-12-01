@@ -41,6 +41,7 @@ DEFAULTS = {
     "virtuoso": {"compose_file": None, "container": "fedshop-discovery-virtuoso", "isql_port": 1112,
                  "http_port": 8891, "known_container": "fedshop-discovery-virtuoso-known",
                  "known_isql_port": 1113, "known_http_port": 8892, "first_service_port": 34300,
+                 "service_port": 8893, "known_service_port": 8894,
                  "external": False, "host": "localhost", "known_host": "localhost", "wait_timeout": 600},
     "css": {"port": 3000, "config": None},
     "proxy": {"port_offset": 10000, "control_port": 3999, "sample_ms": 50},
@@ -110,8 +111,21 @@ class DiscoveryConfig:
         return urlparse(self.base).hostname
 
     def internal_port(self, port):
-        """Where the server behind the proxy listens for a public port (documents or a query service)."""
+        """Where the Solid server behind the proxy listens for its public port."""
         return int(port) + int(self.proxy["port_offset"])
+
+    def service_port(self, known):
+        """The one port every service of a Virtuoso container listens on, behind the proxy."""
+        return int(self.virtuoso["known_service_port" if known else "service_port"])
+
+    def service_name(self, info):
+        """The virtual host name of a publisher's service in its Virtuoso container (info: its publishers.json entry)."""
+        return f"service-{info['port']}"
+
+    def service_host(self, info):
+        """The Host header that names a publisher's service: Virtuoso picks the virtual host by its name and the
+        port (which must be the port it listens on), and the default graph (SYS_SPARQL_HOST) by the whole header."""
+        return f"{self.service_name(info)}:{self.service_port(info['known'])}"
 
     def ns(self, publisher):
         return f"{self.base}{publisher}/"
