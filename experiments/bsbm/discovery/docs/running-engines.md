@@ -15,7 +15,7 @@ npx jbr set-hook hookSparqlEndpoint sparql-endpoint-comunica
 Then configure the experiment:
 
 1. **The generator.** Set `generatorImage` in `jbr-experiment.json` to `rubeneschauzier/fedshop-discovery-generator:0.4.0`. This image has the code of this repository.
-2. **The parameters.** Copy [`jbr-overrides.yaml`](../jbr-overrides.yaml) to `input/discovery-overrides.yaml`. It has the parameters of the default scale. The file that the package creates has other values.
+2. **The parameters.** `input/discovery-overrides.yaml` has the parameters of the default scale. Before version 0.8.1, the package created this file with other values. With an older version, replace it with [`jbr-overrides.yaml`](../jbr-overrides.yaml).
 3. **The engine.** The [README of the package](https://github.com/RubenEschauzier/jbr-experiment-fedshop-discovery#engine) describes how to configure Comunica.
 
 ```bash
