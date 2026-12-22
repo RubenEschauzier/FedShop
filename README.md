@@ -2,6 +2,8 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.12204740.svg)](https://doi.org/10.5281/zenodo.12204740)
 
+> **FedShop-discovery.** This fork adds a benchmark in which engines know only part of the federation and discover the rest through links between documents. See [`experiments/bsbm/discovery`](experiments/bsbm/discovery/README.md).
+
 FedShop is a synthetic RDF Federated Benchmark designed for scalability. It evaluates the performance of SPARQL federated-query engines such as [FedX](https://rdf4j.org/documentation/programming/federation/), [CostFed](https://github.com/dice-group/CostFed), [Semagrow](https://semagrow.github.io/), Splendid, [HeFQUIN](https://github.com/LiUSemWeb/HeFQUIN), etc, when the number of federation members grows. FedShop is built around an e-commerce scenario with online hops and rating Web sites as in [BSBM](http://wbsg.informatik.uni-mannheim.de/bizer/berlinsparqlbenchmark/). Compared to  BSBM, each shop and rating site of FedShop has its own SPARQL endpoint and shares a standard catalogue of products. Following the BSBM idea, the FedShop queries simulate a user navigating the federation of shops as if it were a single virtual shop. The scale factor corresponds to the number of shops and rating sites within the federation. Hence, with the FedShop benchmark, we can observe the performance of federated queries when the number of federation members increases.
 
 FedShop consists of three components: 
@@ -48,9 +50,6 @@ uv run fedshop --help
 Query constants are picked on batch 0 by default. `--config="value_selection_batch=<k>"` picks them on batch k instead; the instances then only need results on batch k.
 
 Every other CLI in the codebase (`fedshop/query.py`, `fedshop/metrics.py`, `fedshop/virtuoso.py`, `fedshop/generate.py`, and each `fedshop/engines/*.py`) is registered the same way, e.g. `uv run fedshop-query --help` or `uv run fedshop-engine-fedx --help`; see [`pyproject.toml`](pyproject.toml) for the full list. Internally, Snakemake rules invoke these as modules, e.g. `python -m fedshop.query ...` or `python -m fedshop.engines.fedx ...`.
-
-### Discovery-based variant
-[`experiments/bsbm/discovery/`](experiments/bsbm/discovery/README.md) turns part of the federation into discoverable pods (documents, a pod root naming the member's SPARQL endpoint, and pages for the global BSBM IRIs), and selects query instances that need them. It is driven by `uv run fedshop-discovery`.
 
 FedShop has been published in ISWC2023 as a resource paper:
 - Dang, M. H., Aimonier-Davat, J., Molli, P., Hartig, O., Skaf-Molli, H., & Le Crom, Y. (2023, October). FedShop: A Benchmark for Testing the Scalability of SPARQL Federation Engines. In International Semantic Web Conference (pp. 285-301). Cham: Springer Nature Switzerland.
