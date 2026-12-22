@@ -1,0 +1,62 @@
+# The default scale of FedShop-discovery, as input/discovery-overrides.yaml of the jbr experiment type (docs/running-engines.md).
+# The same values as the discovery section of experiments/bsbm/snakefile/config.yaml, except for base_url.
+base_url: "http://fedshop-proxy:3000/"   # the proxy's name on the network of the experiment
+known:                         # shops and review sites known before execution, drawn per market
+  ratio: 0.5
+  seed: 42
+layout:                        # how publishers group their entities into documents
+  shops:
+    product_pages: 1.0         # share with a page per product, holding its offers: <shop>/products/Product42#Offer7
+  review_sites:
+    product_pages: 0.5         # share with a page per product, holding its reviews
+    by_day: 0.5                # share with a document per review date
+  brands: by-month             # by-month: a document per publish month; per-product: one per product
+  dataset_links: true          # every document links to its storage root with void:inDataset
+  seed: 42
+members:                       # shops and review sites, generated with FedShop's templates
+  shops: 20
+  review_sites: 20
+  pool: 10000                  # products that shops and review sites deal in: the first ones of the catalog
+  offers: 1000                 # average offers per shop
+  reviews: 5000                # average reviews per review site
+  reviews_per_reviewer: 100
+  seed: 42
+watdiv:                        # makes WatDiv reproducible (scripts/watdiv-seed.patch)
+  seed: 42
+  today: "2026-11-16"          # end of the date ranges the templates leave open
+brands:                        # brands publish the products; they are always discovered
+  products: 30000              # products in the catalog, over all brands
+  count: 400
+  zipf: 0.6                    # brand size ~ rank^-zipf
+  min_products: 20
+  type_spread: {1: 0.6, 2: 0.3, all: 0.1}   # share of product types available in 1 market, 2, or all
+  seed: 42
+services:                      # share of the discoverable publishers' data behind a query service
+  select: data                 # data: publishers in a seeded random order until they hold the share;
+                               # largest: the largest publishers, the share of their number
+  brands: 1.0
+  shops: 1.0
+  review_sites: 1.0
+  seed: 42
+links:                         # rdfs:seeAlso links per listing: off, as traversal engines follow them for every query
+  reviews: 0
+  where_to_buy: 0
+  also_reviewed: 0
+  brand_where_to_buy: 0
+  brand_reviews: 0
+  brand_listings: true         # brands state <listing> fs:listingOf <product> for every listing of their products
+  seed: 42
+markets:                       # publishers deal within their market, which bounds what a query can reach
+  count: 5
+  countries: [[US], [UK, FR, ES], [DE, AT, RU], [JP, KR], [CN]]
+  global_brands: 0             # brands sold in every market
+  global_share: 0.0
+  seed: 42
+proxy:
+  port_offset: 10000
+  sample_ms: 50
+workload:
+  per_template: 5
+  max_candidates: 40
+  max_rows: 100000
+  seed: 42
