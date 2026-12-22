@@ -1,10 +1,5 @@
-# The discovery-based FedShop generator, and the Solid server and proxy that serve its output.
-# Built from this checkout (the context is the repository root), for the jbr experiment
-# (@rubeneschauzier/fedshop-discovery), which uses the published image by digest:
-#
-#   docker build -f experiments/bsbm/discovery/docker/Dockerfile-generator -t <registry>/fedshop-discovery-generator:<version> .
-#
-# Dockerfile-generator.dockerignore lets in only what the generator needs.
+# The generator, the Solid server and the proxy of FedShop-discovery. Build it from the root of the repository:
+#   docker build -f experiments/bsbm/discovery/docker/Dockerfile-generator -t fedshop-discovery-generator .
 
 FROM node:20.18.0-bookworm-slim AS node
 FROM ghcr.io/astral-sh/uv:0.13.6 AS uv
@@ -19,7 +14,7 @@ COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 COPY --from=uv /uv /usr/local/bin/uv
 
-# WatDiv at the commit the generators/watdiv submodule pins, built with scripts/watdiv-seed.patch
+# The commit of the generators/watdiv submodule
 ARG WATDIV_REPOSITORY=https://github.com/mhoangvslev/watdiv.git
 ARG WATDIV_COMMIT=6d88a2e6974f0159012791c8a721a58889d7e5bf
 RUN git clone "$WATDIV_REPOSITORY" /fedshop/generators/watdiv && git -C /fedshop/generators/watdiv checkout "$WATDIV_COMMIT"
@@ -33,12 +28,11 @@ COPY fedshop/ fedshop/
 RUN uv sync --frozen --no-dev
 
 COPY experiments/bsbm/ experiments/bsbm/
-# The fragmenter's install scripts only build optional native add-ons (ssh2, cpu-features) it doesn't use,
-# and their node-gyp build can hang fetching Node headers inside the build
+# --ignore-scripts skips optional native add-ons, whose build can hang
 RUN cd experiments/bsbm/discovery/tools/css && npm ci --omit=dev \
     && cd ../fragmenter && npm ci --omit=dev --ignore-scripts
 
-# The proxy's control port (GET /stats, POST /reset, GET /health)
+# The control port of the proxy
 EXPOSE 3999
 ENTRYPOINT []
 CMD ["/fedshop/.venv/bin/fedshop-discovery", "--help"]

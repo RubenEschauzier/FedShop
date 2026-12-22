@@ -1,4 +1,4 @@
-# Only what the discovery generator needs; replaces the repository's .dockerignore for this image
+# Only what the generator needs
 *
 !pyproject.toml
 !uv.lock

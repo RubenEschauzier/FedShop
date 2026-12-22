@@ -1,21 +1,15 @@
-# Query services of the discovery benchmark, on the internal ports behind the counting proxy (tools/proxy).
-# Two containers, so the proxy can report CPU and memory for each:
-# - fedshop-discovery-virtuoso: The discoverable data for which an endpoint should exist
-# - fedshop-discovery-virtuoso-known: the endpoints known at start of query (traditional federation members)
+# The query services: one container for the discoverable publishers and one for those known up front,
+# so that the proxy can measure them separately.
 name: fedshop-discovery
 x-virtuoso: &virtuoso
   image: openlink/virtuoso-opensource-7:7.2.13-alpine
   network_mode: "host"
-  # set by fedshop-discovery from the config
   volumes:
-    - "${FEDSHOP_DISCOVERY_DATA:-../../benchmark/discovery/data}:/usr/share/proj"   
+    - "${FEDSHOP_DISCOVERY_DATA:-../../benchmark/discovery/data}:/usr/share/proj"   # set by fedshop-discovery
 x-virtuoso-env: &virtuoso-env
   SPARQL_UPDATE: "false"
   DBA_PASSWORD: "dba"
-  # Every query service shares its container's server. Virtuoso's defaults (10 idle keep-alive
-  # connections, 20 HTTP threads) silently drop reused connections and time out bursts of requests,
-  # so engines failed with "fetch failed". Tested: 60 idle keep-alive connections, 29 dropped at the
-  # defaults, none with these values.
+  # With the default of 10 keep-alive connections and 20 threads, Virtuoso drops connections under load
   VIRT_HTTPServer_ServerThreads: 64
   VIRT_HTTPServer_MaxClientConnections: 64
   VIRT_HTTPServer_MaxKeepAlives: 64
@@ -23,9 +17,7 @@ x-virtuoso-env: &virtuoso-env
   VIRT_SPARQL_MaxQueryCostEstimationTime: 0
   VIRT_SPARQL_ResultSetMaxRows: 0
   VIRT_SPARQL_MaxQueryExecutionTime: 0
-  # A CONSTRUCT is answered from an in-memory dictionary of its triples, by default of at most 10000: a
-  # larger one fails with "Hash dictionary is full". Tested: 20000 triples fail at the default, not with
-  # this value, which is the maximum Virtuoso accepts.
+  # The maximum. A CONSTRUCT with more triples than this fails.
   VIRT_SPARQL_MaxConstructTriples: 2097150
   VIRT_Parameters_MaxQueryMem: 4G
   VIRT_Parameters_ServerThreads: 100
@@ -49,5 +41,5 @@ services:
       <<: *virtuoso-env
       VIRT_Parameters_ServerPort: 1113
       VIRT_HTTPServer_ServerPort: 8892
-      VIRT_Parameters_NumberOfBuffers: 85000      # the taxonomy and half the shops and review sites
+      VIRT_Parameters_NumberOfBuffers: 85000
       VIRT_Parameters_MaxDirtyBuffers: 62500

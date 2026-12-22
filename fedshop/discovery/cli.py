@@ -1,3 +1,4 @@
+"""The fedshop-discovery command."""
 import json
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from .common import DiscoveryConfig, load_publishers
               help="YAML file with keys of the config's discovery section, merged over it (repeatable, in order)")
 @click.pass_context
 def cli(ctx, overrides):
-    """Discovery-based FedShop: publishers, their documents and query services, and the workload."""
+    """Generate and serve FedShop-discovery."""
     ctx.obj = overrides
 
 
@@ -51,15 +52,14 @@ def members(configfile, force):
 @cli.command()
 @CONFIG
 def publish(configfile):
-    """Restructure FedShop's data into publishers and lay out their documents: data/<known|discoverable>/...,
-    publishers.json, links.tsv, placements.nq."""
+    """Divide the data over the publishers and lay out their documents (data/, publishers.json)."""
     click.echo(json.dumps(publishing.run(config(configfile)), indent=2))
 
 
 @cli.command()
 @CONFIG
 def load(configfile):
-    """(Re)create the Virtuoso containers: one graph per publisher, one service per publisher with a service."""
+    """Create the Virtuoso containers, load the data and define the query services."""
     dconf = config(configfile)
     click.echo(json.dumps(store.load(dconf, load_publishers(dconf)), indent=2))
 
@@ -67,8 +67,7 @@ def load(configfile):
 @cli.command("load-scripts")
 @CONFIG
 def load_scripts(configfile):
-    """Write the loading of both Virtuoso containers as initdb.d scripts (virtuoso/<main|known>/load.sql),
-    for running the containers elsewhere (jbr) instead of `load`."""
+    """Write the SQL scripts that load the Virtuoso containers when jbr runs them (virtuoso/*/load.sql)."""
     dconf = config(configfile)
     click.echo("\n".join(store.write_load_scripts(dconf, load_publishers(dconf))))
 
@@ -76,7 +75,7 @@ def load_scripts(configfile):
 @cli.command("fragment")
 @CONFIG
 def fragment_cmd(configfile):
-    """Write one document per subject with rdf-dataset-fragmenter (web/), plus storage metadata."""
+    """Write the documents and the metadata of the storages (web/)."""
     dconf = config(configfile)
     click.echo(json.dumps(fragment.run(dconf, load_publishers(dconf)), indent=2))
 
@@ -97,7 +96,7 @@ def serve(configfile, log_level, request_log):
 @CONFIG
 @click.option("--documents-host", default="localhost", help="Host the Solid server runs on, as the proxy reaches it")
 def serving_plan(configfile, documents_host):
-    """Write serving.json: the Solid server's command and the proxy's map, for serving the benchmark elsewhere (jbr)."""
+    """Write how to serve the benchmark from other containers, as jbr does (serving.json)."""
     dconf = config(configfile)
     path = dconf.path("serving.json")
     Path(path).write_text(json.dumps(css.serving_plan(dconf, load_publishers(dconf), documents_host), indent=1))
@@ -107,8 +106,7 @@ def serving_plan(configfile, documents_host):
 @cli.command("build-workload")
 @CONFIG
 def build_workload(configfile):
-    """Instantiate the templates, analyse the candidates and write the selected workload, with each
-    instance's plain form."""
+    """Generate the query instances and their reference answers (workload/)."""
     dconf = loaded(configfile)
     records = workload.build(dconf)
     click.echo(f"{sum(bool(r.get('selected')) for r in records)} instances selected, "
@@ -128,7 +126,7 @@ def check(configfile, queryfile):
 @CONFIG
 @click.pass_context
 def all_steps(ctx, configfile):
-    """catalog, members, publish, load, fragment and build-workload in one go."""
+    """Run catalog, members, publish, load, fragment and build-workload."""
     ctx.invoke(catalog_cmd, configfile=configfile, force=False)
     ctx.invoke(members, configfile=configfile, force=False)
     ctx.invoke(publish, configfile=configfile)

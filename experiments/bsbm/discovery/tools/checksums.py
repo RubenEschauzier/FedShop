@@ -4,12 +4,8 @@
     checksums.py write <benchmark directory> <checksums file> [--base-url URL]
     checksums.py check <benchmark directory> <checksums file> [--base-url URL]
 
-The checksums cover the data (data/, placements, links, categories, markets, publishers), the documents (web/, one
-checksum per storage) and the workload (queries, reference answers, known endpoints). Lines are sorted before hashing,
-as Virtuoso returns rows in no fixed order. The base URL is replaced by a placeholder, so builds that only differ in
-where they are served have the same checksums; it is read from publishers.json unless --base-url gives it.
-
-Needs Python 3.8 or later and no packages.
+The base URL is replaced by a placeholder, so it does not affect the checksums. It is read from publishers.json unless
+--base-url gives it. Needs Python 3.8 or later and no packages.
 """
 import argparse
 import hashlib
@@ -26,6 +22,7 @@ WORKLOAD = ["injected.sparql", "results.csv", "plain.sparql", "plain-results.csv
 
 def file_hash(path, replacements):
     """SHA-256 of a file's sorted lines, with the base URL replaced."""
+    # Sorted, as Virtuoso returns rows in no fixed order
     data = path.read_bytes()
     for old, new in replacements:
         data = data.replace(old, new)
@@ -61,6 +58,7 @@ def checksums(root, base_url=None):
 
 
 def main():
+    """Run the command line."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["write", "check"])
     parser.add_argument("directory", type=Path)

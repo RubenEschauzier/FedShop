@@ -1,6 +1,8 @@
+"""Configuration, vocabulary and helpers shared by the steps of the benchmark."""
 import csv
 import io
 import json
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -21,7 +23,7 @@ SEEALSO = "http://www.w3.org/2000/01/rdf-schema#seeAlso"
 OWL_SAMEAS = "http://www.w3.org/2002/07/owl#sameAs"
 DCTERMS_IDENTIFIER = "http://purl.org/dc/terms/identifier"
 PIM_STORAGE = "http://www.w3.org/ns/pim/space#Storage"
-PIM_STORAGE_OF = "http://www.w3.org/ns/pim/space#storage"   # an agent's storage, as a WebID profile names it
+PIM_STORAGE_OF = "http://www.w3.org/ns/pim/space#storage"   # links an agent to its storage
 VOID_ENDPOINT = "http://rdfs.org/ns/void#sparqlEndpoint"
 COUNTRIES = "http://downlode.org/rdf/iso-3166/countries#"
 
@@ -50,10 +52,9 @@ DEFAULTS = {
 
 
 class DiscoveryConfig:
-    """FedShop config plus the `discovery` section, with defaults filled in.
+    """The `discovery` section of a FedShop config, with defaults filled in.
 
-    overrides: YAML files with keys of the `discovery` section, merged over it in order. The same
-    files must be given to every step, so that all steps see the same parameters.
+    overrides: YAML files merged over the section in order. Every step needs the same ones.
     """
 
     def __init__(self, configfile, overrides=()):
@@ -102,52 +103,52 @@ class DiscoveryConfig:
 
     @property
     def endpoint(self):
-        """The analysis endpoint: every publisher's graph."""
+        """The endpoint with every publisher's graph, used for the analysis and the reference answers."""
         return f"http://{self.virtuoso['host']}:{self.virtuoso['http_port']}/sparql"
 
     @property
     def public_host(self):
-        """The host of the base URL; the query services are on the same host, on their own ports."""
+        """The host of the documents and the query services."""
         return urlparse(self.base).hostname
 
     def internal_port(self, port):
-        """Where the Solid server behind the proxy listens for its public port."""
+        """The port behind the proxy for a public port."""
         return int(port) + int(self.proxy["port_offset"])
 
     def service_port(self, known):
-        """The one port every service of a Virtuoso container listens on, behind the proxy."""
+        """The port that all services of a Virtuoso container share."""
         return int(self.virtuoso["known_service_port" if known else "service_port"])
 
     def service_name(self, info):
-        """The virtual host name of a publisher's service in its Virtuoso container (info: its publishers.json entry)."""
+        """The virtual host of a publisher's service in Virtuoso."""
         return f"service-{info['port']}"
 
     def service_host(self, info):
-        """The Host header that names a publisher's service: Virtuoso picks the virtual host by its name and the
-        port (which must be the port it listens on), and the default graph (SYS_SPARQL_HOST) by the whole header."""
+        """The Host header that selects a publisher's service in Virtuoso."""
         return f"{self.service_name(info)}:{self.service_port(info['known'])}"
 
     def ns(self, publisher):
+        """The storage root of a publisher."""
         return f"{self.base}{publisher}/"
 
     def path(self, *parts):
-        """A file under the output directory, its directory created."""
+        """A file in the output directory. Creates its parent directory."""
         p = Path(self.outdir, *parts)
         p.parent.mkdir(parents=True, exist_ok=True)
         return str(p)
 
     def dir(self, *parts):
-        """A directory under the output directory, created, as an absolute Path."""
+        """A directory in the output directory, created if needed."""
         p = Path(self.outdir, *parts).resolve()
         p.mkdir(parents=True, exist_ok=True)
         return p
 
     def tool(self, *parts):
-        """A file of the benchmark's Node tools (tools/css, tools/fragmenter, tools/proxy)."""
+        """A file of the Node.js tools."""
         return str(Path(self.discovery_dir, "tools", *parts).resolve())
 
     def data_file(self, name, info):
-        """A publisher's graph: data/<graph_file>."""
+        """The file with a publisher's triples."""
         return self.path("data", graph_file(name, info))
 
 
@@ -155,21 +156,46 @@ GROUPS = {"vendor": "shops", "ratingsite": "review-sites", "producer": "producer
 
 
 def graph_file(name, info):
-    """A publisher's graph file, relative to data/: known/ or discoverable/, then a directory per kind
-    (the taxonomy directly in discoverable/). Only the files are split: IRIs don't tell known from discoverable."""
+    """The path of a publisher's triples, relative to data/."""
     side = "known" if info["known"] else "discoverable"
-    return str(Path(side, f"{name}.nt") if info["kind"] == "taxonomy" else Path(side, GROUPS[info["kind"]], f"{name}.nt"))
+    group = GROUPS.get(info["kind"], "")   # the taxonomy has no group
+    return str(Path(side, group, f"{name}.nt"))
 
 
 def graph_order(line):
-    """Sort key of a graph file's N-Triples lines: by subject, with the subject's rdf:type first
-    (rdf-dataset-fragmenter recognises a resource by its type, see layout.py)."""
+    """Sort key for N-Triples lines: by subject, with its rdf:type first."""
+    # rdf-dataset-fragmenter needs the type before the other triples of a resource
     s, p, _ = line.split(" ", 2)
     return s, p != f"<{RDF_TYPE}>", line
 
 
+def kind_of(name):
+    """The kind of a publisher: "vendor" for vendor13."""
+    return re.sub(r"\d+$", "", name)
+
+
+def number(name):
+    """The number in a name: 13 for vendor13."""
+    return int(re.sub(r"\D", "", name) or 0)
+
+
+def by_kind_and_number(name):
+    """Sort key for publishers."""
+    return kind_of(name), number(name)
+
+
+def nt(s, p, o):
+    """An N-Triples line."""
+    return f"{s} {p} {o} .\n"
+
+
+def terms(line):
+    """The subject, predicate and object of an N-Triples line."""
+    return line[:-3].split(" ", 2)
+
+
 def publisher_of(dconf, iri):
-    """The publisher (first path segment under the base URL) of an IRI, or None."""
+    """The publisher whose storage holds an IRI, or None."""
     if not iri.startswith(dconf.base):
         return None
     rest = iri[len(dconf.base):]
@@ -177,15 +203,13 @@ def publisher_of(dconf, iri):
 
 
 def load_publishers(dconf):
+    """Read publishers.json."""
     with open(dconf.path("publishers.json")) as fs:
         return json.load(fs)
 
 
 def read_nquads(path):
-    """Yield (s, p, o) N-Triples terms of a FedShop N-Quads file, without duplicates or graphs.
-
-    Terms keep their lexical form (FedShop's "2008-04-22"^^xsd:dateTime stays as written).
-    """
+    """Yield the distinct triples of an N-Quads file, as N-Triples terms."""
     seen = set()
     for quad in parse(path=str(path), format=RdfFormat.N_QUADS):
         triple = (str(quad.subject), str(quad.predicate), str(quad.object))
@@ -195,12 +219,12 @@ def read_nquads(path):
 
 
 def sparql_csv(endpoint, query, timeout=600, host=None):
-    """Run a SELECT query and return its rows as dicts (IRIs without brackets).
-    host: the Host header to send, when the endpoint is selected by it (Virtuoso's virtual endpoints)."""
+    """Run a SELECT query and return its rows as dicts. host: the Host header, if it selects the endpoint."""
     return list(csv.DictReader(io.StringIO(sparql_raw_csv(endpoint, query, timeout, host))))
 
 
 def sparql_raw_csv(endpoint, query, timeout=600, host=None):
+    """Run a SELECT query and return the CSV text of its answer."""
     headers = {"Accept": "text/csv", **({"Host": host} if host else {})}
     r = requests.post(endpoint, data={"query": query}, headers=headers, timeout=timeout)
     if r.status_code != 200:
@@ -209,6 +233,7 @@ def sparql_raw_csv(endpoint, query, timeout=600, host=None):
 
 
 def wait_for(url, timeout=300):
+    """Wait until a server answers, whatever its status."""
     start = time.time()
     while time.time() - start < timeout:
         try:

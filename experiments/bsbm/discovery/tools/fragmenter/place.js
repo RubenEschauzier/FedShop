@@ -1,10 +1,4 @@
-// Places triples in documents other than their subject's: the copies for traversal (offers in their
-// listing, reviews in their page, a brand's products in its record).
-//
-// The input is N-Quads whose graph names the target document. rdf-dataset-fragmenter writes them
-// with a strategy that sends each quad to its graph's document and drops the graph. The file sink
-// appends, so documents written by the main (subject) pass keep their own triples.
-//
+// Appends every triple of an N-Quads file to the document that its graph names.
 // Usage: node place.js <placements.nq> <base URL> <output directory>
 const path = require('node:path');
 const { DataFactory } = require('rdf-data-factory');
