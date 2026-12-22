@@ -108,7 +108,7 @@ function closeServer(server) {
 }
 
 function counter() {
-  const c = { requests: 0, bytes: 0, errors: 0 };
+  const c = { requests: 0, bytes: 0, errors: 0, aborted: 0 };
   for (const kind of KINDS) {
     c[kind] = 0;
   }
@@ -133,6 +133,7 @@ function expectedCounts(label, known, entries) {
       c[entry.kind] += 1;
       c.bytes += entry.bytes;
       c.errors += entry.status >= 500 ? 1 : 0;
+      c.aborted += entry.status === 499 ? 1 : 0;
     }
   }
   return counts;
@@ -361,7 +362,7 @@ test("counts and logs every request by source, kind and publisher", async () => 
   const { body: stats } = await control("GET", "/stats");
   assert.deepEqual(Object.keys(stats), ["label", "since", "known", "total", "known_sources", "discovered_sources",
                                         "other", "publishers", "resources"]);
-  assert.deepEqual(Object.keys(stats.total), ["requests", "bytes", "errors", ...KINDS]);
+  assert.deepEqual(Object.keys(stats.total), ["requests", "bytes", "errors", "aborted", ...KINDS]);
   assert.equal("series" in stats.resources.endpoints, false);
   const { since, resources, ...counts } = stats;
   assert.deepEqual(counts, expectedCounts("phase1", ["vendor1"], expected));
